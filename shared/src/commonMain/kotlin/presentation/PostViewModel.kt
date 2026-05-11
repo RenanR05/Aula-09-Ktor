@@ -21,6 +21,9 @@ class PostViewModel : ViewModel() {
     private val _userIdFilter = MutableStateFlow("")
     val userIdFilter: StateFlow<String> = _userIdFilter.asStateFlow()
 
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
     private var currentPage = 1
     private val pageLimit = 10
     private var hasMore = true
@@ -35,15 +38,22 @@ class PostViewModel : ViewModel() {
     }
 
     fun loadNextPage() {
-        if (!isLoading.value && hasMore) {
+        if (!isLoading.value && hasMore && _errorMessage.value == null) {
             loadPosts(reset = false)
         }
+    }
+
+    fun retry() {
+        _errorMessage.value = null
+        loadPosts(reset = false)
     }
 
     private fun loadPosts(reset: Boolean) {
         if (reset) {
             currentPage = 1
             hasMore = true
+            _posts.value = emptyList()
+            _errorMessage.value = null
         }
 
         viewModelScope.launch {
@@ -52,18 +62,23 @@ class PostViewModel : ViewModel() {
                 val userId = _userIdFilter.value.toIntOrNull()
                 val result = apiService.getPosts(currentPage, pageLimit, userId)
                 
-                if (reset) {
-                    _posts.value = result
-                } else {
-                    _posts.value = _posts.value + result
-                }
+                result.onSuccess { data ->
+                    if (reset) {
+                        _posts.value = data
+                    } else {
+                        _posts.value = _posts.value + data
+                    }
 
-                hasMore = result.size == pageLimit
-                if (hasMore) {
-                    currentPage++
+                    hasMore = data.size == pageLimit
+                    if (hasMore) {
+                        currentPage++
+                    }
+                    _errorMessage.value = null
+                }.onFailure { exception ->
+                    _errorMessage.value = exception.message
                 }
             } catch (e: Exception) {
-                // Error handling could be added here
+                _errorMessage.value = "Erro ao processar dados: ${e.message}"
             } finally {
                 _isLoading.value = false
             }
